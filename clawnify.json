@@ -1,0 +1,50 @@
+{
+  "$schema": "https://app.clawnify.com/schema/v1/clawnify.json",
+  "version": 1,
+  "name": "Invoice Designer",
+  "description": "Standalone invoice designer with Swiss minimal and dark monospace themes, custom seller and client logos, automatic SEPA/payment QR codes, reusable templates, and crisp A4/Letter PDF export. Integrates with OpenBooks.",
+  "icon": "icon.svg",
+  "tags": [
+    "invoicing",
+    "design",
+    "pdf",
+    "templates",
+    "accounting"
+  ],
+  "app": {
+    "framework": "react+hono",
+    "database": true,
+    "storage": true,
+    "provides": [
+      "invoice-design"
+    ]
+  },
+  "deploy": {
+    "subtitle": "Design studio-grade invoices with your brand, payment QR codes, and PDF export",
+    "prompts": [
+      {
+        "key": "company_name",
+        "label": "Your company or studio name",
+        "placeholder": "e.g. Skroll Studio LLC",
+        "required": true
+      },
+      {
+        "key": "default_style",
+        "label": "Preferred invoice style",
+        "placeholder": "e.g. Swiss Minimal (light), Monospace Dark, Editorial Warm"
+      },
+      {
+        "key": "currency",
+        "label": "Default currency and tax setup",
+        "placeholder": "e.g. EUR, 21% VAT or reverse-charge B2B"
+      }
+    ]
+  },
+  "template": {
+    "displayName": "Invoice Designer",
+    "category": "Finance",
+    "image": "https://raw.githubusercontent.com/clawnify/OpenInvoice/main/readme-banner.png",
+    "enabled": true
+  },
+  "agent": "agent.md"
+}
