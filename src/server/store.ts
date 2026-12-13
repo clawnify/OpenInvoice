@@ -1,7 +1,7 @@
 import { get, query, run } from "./db";
 import { logoUrlForKey } from "./uploads";
 import { createStarterDesign } from "../shared/presets";
-import type { BrandProfile, InvoiceDesign } from "../shared/types";
+import { nextInvoiceNumber, type BrandProfile, type InvoiceDesign, type PartyInfo } from "../shared/types";
 
 interface DesignRow {
   id: string;
@@ -109,10 +109,46 @@ export async function ensureSeeded(orgId: string): Promise<void> {
   );
   if ((existing?.n ?? 0) > 0) return;
 
-  const swiss = createStarterDesign("swiss-minimal");
-  const monoDark = createStarterDesign("mono-dark");
-  await insertDesign(orgId, swiss);
-  await insertDesign(orgId, monoDark);
+  const swissTemplate = createStarterDesign("swiss-minimal", {
+    title: "Swiss Minimal Template",
+    isTemplate: true,
+  });
+  const monoTemplate = createStarterDesign("mono-dark", {
+    title: "Monospace Dark Template",
+    isTemplate: true,
+  });
+  const sampleInvoice = createStarterDesign("swiss-minimal", {
+    title: "Skroll Studio — Storyboard Design",
+    isTemplate: false,
+  });
+  await insertDesign(orgId, swissTemplate);
+  await insertDesign(orgId, monoTemplate);
+  await insertDesign(orgId, sampleInvoice);
+}
+
+export async function getNextInvoiceNumberForOrg(orgId: string): Promise<string> {
+  const rows = await query<{ invoice_number: string }>(
+    `SELECT invoice_number FROM invoice_designs WHERE org_id = ? AND is_template = 0`,
+    [orgId],
+  );
+  return nextInvoiceNumber(rows.map((r) => r.invoice_number));
+}
+
+export async function listRecentClients(orgId: string): Promise<PartyInfo[]> {
+  const rows = await query<{ client_json: string }>(
+    `SELECT client_json FROM invoice_designs WHERE org_id = ? ORDER BY updated_at DESC LIMIT 50`,
+    [orgId],
+  );
+  const seen = new Set<string>();
+  const clients: PartyInfo[] = [];
+  for (const r of rows) {
+    const c = safeJson<PartyInfo>(r.client_json, { name: "", address: "", email: "" });
+    const key = (c.name || "").trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    clients.push(c);
+  }
+  return clients;
 }
 
 export async function listDesigns(orgId: string): Promise<InvoiceDesign[]> {

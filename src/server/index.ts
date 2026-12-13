@@ -8,8 +8,10 @@ import {
   getBrandProfile,
   getDesign,
   getDesignWithLogoKeys,
+  getNextInvoiceNumberForOrg,
   insertDesign,
   listDesigns,
+  listRecentClients,
   updateDesign,
   upsertBrandProfile,
 } from "./store";
@@ -242,6 +244,91 @@ app.openapi(
     const ok = await deleteDesign(o, id);
     if (!ok) return c.json({ error: "Design not found" }, 404);
     return c.json({ ok: true });
+  },
+);
+
+// ── Quick Invoice Helpers (Recent Clients & Create from Template) ────────────
+
+app.openapi(
+  createRoute({
+    method: "get",
+    path: "/api/clients",
+    summary: "List recent clients and the next sequential invoice number for quick invoice creation",
+    responses: {
+      200: {
+        description: "Recent clients and next invoice number",
+        content: {
+          "application/json": {
+            schema: z.object({ clients: z.array(PartySchema), nextNumber: z.string() }),
+          },
+        },
+      },
+      403: { description: "Missing workspace" },
+    },
+  }),
+  async (c) => {
+    const o = orgId(c);
+    if (!o) return c.json({ error: "Missing workspace" }, 403);
+    const [clients, nextNumber] = await Promise.all([
+      listRecentClients(o),
+      getNextInvoiceNumberForOrg(o),
+    ]);
+    return c.json({ clients, nextNumber });
+  },
+);
+
+app.openapi(
+  createRoute({
+    method: "post",
+    path: "/api/templates/{id}/create-invoice",
+    summary: "Create a new invoice from a saved template without modifying the template",
+    request: {
+      params: z.object({ id: z.string() }),
+      body: { content: { "application/json": { schema: DesignInputSchema } } },
+    },
+    responses: {
+      201: { description: "Created invoice", content: { "application/json": { schema: z.object({ design: z.any() }) } } },
+      403: { description: "Missing workspace" },
+      404: { description: "Template not found" },
+    },
+  }),
+  async (c) => {
+    const o = orgId(c);
+    if (!o) return c.json({ error: "Missing workspace" }, 403);
+    const { id } = c.req.valid("param");
+    const found = await getDesignWithLogoKeys(o, id);
+    if (!found) return c.json({ error: "Template not found" }, 404);
+
+    const body = c.req.valid("json");
+    const tpl = found.design;
+    const nextNum = body.invoiceNumber?.trim() || (await getNextInvoiceNumberForOrg(o));
+    const today = new Date().toISOString().slice(0, 10);
+    const due = new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 10);
+    const client = body.client ?? tpl.client;
+    const title =
+      body.title?.trim() ||
+      `${client.name || "Client"} — ${nextNum}`;
+
+    const design = await insertDesign(o, {
+      ...tpl,
+      ...body,
+      title,
+      isTemplate: false,
+      docType: body.docType ?? tpl.docType,
+      status: body.status ?? "draft",
+      invoiceNumber: nextNum,
+      issueDate: body.issueDate ?? today,
+      dueDate: body.dueDate ?? due,
+      client,
+      lines: body.lines ?? tpl.lines,
+      payment: {
+        ...(body.payment ?? tpl.payment),
+        reference: body.payment?.reference || nextNum,
+      },
+      sellerLogoKey: found.sellerLogoKey,
+      clientLogoKey: null,
+    });
+    return c.json({ design }, 201);
   },
 );
 

@@ -6,16 +6,19 @@ import {
   Code2,
   Copy,
   Download,
+  FilePlus2,
   FileText,
   Moon,
   Palette,
   Plus,
   Printer,
+  SlidersHorizontal,
   Sun,
   Trash2,
   Upload,
 } from "lucide-react";
 import { BrandKitModal } from "./components/BrandKitModal";
+import { QuickInvoiceModal } from "./components/QuickInvoiceModal";
 import { ThemeThumbnail } from "./components/ThemeThumbnail";
 import { THEME_PRESETS } from "../shared/presets";
 import { renderInvoiceHTML } from "../shared/render-invoice";
@@ -30,6 +33,7 @@ import {
   type InvoiceLine,
   type InvoiceStatus,
   type PaperSize,
+  type PartyInfo,
   type ThemeId,
 } from "../shared/types";
 
@@ -74,6 +78,10 @@ export function App() {
   const [zoom, setZoom] = useState<ZoomMode>("fit");
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [showBrandModal, setShowBrandModal] = useState(false);
+  const [showQuickInvoice, setShowQuickInvoice] = useState(false);
+  const [recentClients, setRecentClients] = useState<PartyInfo[]>([]);
+  const [nextInvoiceNum, setNextInvoiceNum] = useState("INV-2026-0001");
+  const [showInspector, setShowInspector] = useState(true);
   const [showNewMenu, setShowNewMenu] = useState(false);
   const [loading, setLoading] = useState(true);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -90,10 +98,27 @@ export function App() {
   const saveTimerRef = useRef<number | null>(null);
   const query = useMemo(() => getQueryParams(), []);
 
+  const templates = useMemo(() => designs.filter((d) => d.isTemplate), [designs]);
+  const invoices = useMemo(() => designs.filter((d) => !d.isTemplate), [designs]);
+
   const active = useMemo(
     () => designs.find((d) => d.id === activeId) ?? designs[0] ?? null,
     [designs, activeId],
   );
+
+  async function openQuickInvoiceForm() {
+    try {
+      const res = await fetch("/api/clients");
+      if (res.ok) {
+        const data = (await res.json()) as { clients: PartyInfo[]; nextNumber: string };
+        setRecentClients(data.clients);
+        setNextInvoiceNum(data.nextNumber);
+      }
+    } catch {
+      /* keep defaults */
+    }
+    setShowQuickInvoice(true);
+  }
 
   useEffect(() => {
     void (async () => {
@@ -174,17 +199,23 @@ export function App() {
     }
   }
 
-  async function createDesign(themeId: ThemeId) {
+  async function createDesign(themeId: ThemeId, isTemplate = false) {
     setShowNewMenu(false);
+    const preset = THEME_PRESETS.find((t) => t.id === themeId);
     const res = await fetch("/api/designs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ themeId }),
+      body: JSON.stringify({
+        themeId,
+        isTemplate,
+        ...(isTemplate && preset ? { title: `${preset.name} Template` } : {}),
+      }),
     });
     if (res.ok) {
       const { design } = (await res.json()) as { design: InvoiceDesign };
       setDesigns((prev) => [design, ...prev]);
       setActiveId(design.id);
+      setShowInspector(true);
     }
   }
 
@@ -229,32 +260,34 @@ export function App() {
     }
   }
 
-  async function handleExportPdf() {
-    if (!active) return;
+  async function handleExportPdf(target?: InvoiceDesign) {
+    const doc = target ?? active;
+    if (!doc) return;
     setExportingPdf(true);
     try {
-      await persistDesign(active);
-      const res = await fetch(`/api/designs/${active.id}/pdf`);
+      if (!target) await persistDesign(doc);
+      const res = await fetch(`/api/designs/${doc.id}/pdf`);
       if (res.ok) {
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `${active.invoiceNumber || "invoice"}.pdf`;
+        a.download = `${doc.invoiceNumber || "invoice"}.pdf`;
         a.click();
         URL.revokeObjectURL(url);
         return;
       }
       // Fallback for local dev when Clawnify PDF service token is not configured
-      handlePrint();
+      handlePrint(doc);
     } finally {
       setExportingPdf(false);
     }
   }
 
-  function handlePrint() {
-    if (!active) return;
-    const html = renderInvoiceHTML(active);
+  function handlePrint(target?: InvoiceDesign) {
+    const doc = target ?? active;
+    if (!doc) return;
+    const html = renderInvoiceHTML(doc);
     const win = window.open("", "_blank");
     if (!win) return;
     win.document.open();
@@ -367,16 +400,43 @@ export function App() {
             <select
               aria-label="Select invoice design"
               value={active.id}
-              onChange={(e) => setActiveId(e.target.value)}
-              className="h-8 max-w-[210px] rounded-md shadow-edge bg-surface px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setActiveId(nextId);
+                const found = designs.find((x) => x.id === nextId);
+                if (found?.isTemplate) setShowInspector(true);
+              }}
+              className="h-8 max-w-[220px] rounded-md shadow-edge bg-surface px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              {designs.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.isTemplate ? `Template: ${d.title}` : d.title}
-                </option>
-              ))}
+              {templates.length > 0 && (
+                <optgroup label="Templates">
+                  {templates.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.title}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {invoices.length > 0 && (
+                <optgroup label="Invoices">
+                  {invoices.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.title}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={() => void openQuickInvoiceForm()}
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-accent text-on-accent text-xs font-medium hover:bg-accent-hover"
+          >
+            <FilePlus2 className="w-3.5 h-3.5" />
+            New invoice
+          </button>
 
           <div className="relative">
             <button
@@ -385,7 +445,7 @@ export function App() {
               className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md shadow-edge bg-surface text-xs font-medium text-foreground hover:bg-surface-sunken"
             >
               <Plus className="w-3.5 h-3.5" />
-              New
+              New template
             </button>
             {showNewMenu && (
               <div className="absolute left-0 mt-1 w-56 rounded-lg bg-surface shadow-float py-1 z-40">
@@ -393,7 +453,7 @@ export function App() {
                   <button
                     key={p.id}
                     type="button"
-                    onClick={() => void createDesign(p.id)}
+                    onClick={() => void createDesign(p.id, true)}
                     className="w-full text-left px-3 py-2 hover:bg-surface-sunken"
                   >
                     <div className="text-xs font-medium text-foreground">{p.name}</div>
@@ -476,7 +536,16 @@ export function App() {
 
           <button
             type="button"
-            onClick={handlePrint}
+            onClick={() => setShowInspector((v) => !v)}
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md shadow-edge bg-surface text-xs font-medium text-foreground hover:bg-surface-sunken"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">{showInspector ? "Hide design" : "Customize layout"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handlePrint()}
             className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md shadow-edge bg-surface text-xs font-medium text-foreground hover:bg-surface-sunken"
           >
             <Printer className="w-3.5 h-3.5" />
@@ -1051,6 +1120,7 @@ export function App() {
         </main>
 
         {/* Right Pane: Design Inspector */}
+        {showInspector && (
         <aside className="w-[280px] shrink-0 border-l border-border bg-surface overflow-y-auto p-3.5 space-y-5">
           <div>
             <h3 className="text-xs font-semibold text-foreground mb-2.5">Theme</h3>
@@ -1187,7 +1257,24 @@ export function App() {
             ))}
           </div>
         </aside>
+        )}
       </div>
+
+      {showQuickInvoice && (
+        <QuickInvoiceModal
+          templates={templates.length > 0 ? templates : designs}
+          recentClients={recentClients}
+          nextNumber={nextInvoiceNum}
+          onClose={() => setShowQuickInvoice(false)}
+          onCreated={(created, exportPdf) => {
+            setShowQuickInvoice(false);
+            setDesigns((prev) => [created, ...prev]);
+            setActiveId(created.id);
+            setShowInspector(false);
+            if (exportPdf) void handleExportPdf(created);
+          }}
+        />
+      )}
 
       {showBrandModal && brand && (
         <BrandKitModal

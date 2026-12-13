@@ -162,3 +162,29 @@ export function buildSepaQrPayload(design: InvoiceDesign, totalCents: number): s
     "",
   ].join("\n");
 }
+
+/**
+ * Compute the next sequential invoice number from existing numbers, preserving
+ * prefix and zero-padding (e.g. "INV-2026-0018" -> "INV-2026-0019").
+ */
+export function nextInvoiceNumber(existingNumbers: string[], year = new Date().getFullYear()): string {
+  let bestPrefix = `INV-${year}-`;
+  let bestNum = 0;
+  let bestWidth = 4;
+
+  for (const raw of existingNumbers) {
+    const trimmed = (raw || "").trim();
+    const match = trimmed.match(/^(.*?)(\d+)$/);
+    if (!match) continue;
+    const [, prefix, digits] = match;
+    const num = parseInt(digits, 10);
+    if (!Number.isFinite(num)) continue;
+    if (num > bestNum) {
+      bestNum = num;
+      bestPrefix = prefix;
+      bestWidth = Math.max(digits.length, 4);
+    }
+  }
+
+  return `${bestPrefix}${String(bestNum + 1).padStart(bestWidth, "0")}`;
+}

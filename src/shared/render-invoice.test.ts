@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createStarterDesign } from "./presets";
 import { renderQrSvg } from "./qr";
 import { renderInvoiceHTML } from "./render-invoice";
-import { computeTotals } from "./types";
+import { computeTotals, nextInvoiceNumber } from "./types";
 
 describe("OpenInvoice shared renderer", () => {
   it("computes line totals, discounts, and VAT breakdown accurately", () => {
@@ -53,5 +53,11 @@ describe("OpenInvoice shared renderer", () => {
     });
     expect(html).not.toContain("<script>alert");
     expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
+  });
+
+  it("auto-increments sequential invoice numbers preserving prefix and zero-padding", () => {
+    expect(nextInvoiceNumber([], 2026)).toBe("INV-2026-0001");
+    expect(nextInvoiceNumber(["INV-2026-0018", "INV-2026-0004"], 2026)).toBe("INV-2026-0019");
+    expect(nextInvoiceNumber(["STUDIO-0099"], 2026)).toBe("STUDIO-0100");
   });
 });
